@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SQB Смарт-Факторинг</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body { margin: 0; padding: 0; background-color: #1a1a2e; font-family: sans-serif; }
+    ::-webkit-scrollbar { width: 0px; }
+    @keyframes fadeInDown {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in-down { animation: fadeInDown 0.4s ease-out; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const INVOICES =[
+      { id: 1, name: "ООО СтройМарт", doc: "Счет-фактура #45-A", amount: 50000000, scenario: "success", type: "local" },
+      { id: 2, name: "АО ТекстильПром", doc: "Счет-фактура #89-B", amount: 120000000, scenario: "bad_credit", type: "local" },
+      { id: 3, name: "ЧП Алиев", doc: "Счет-фактура #12-C", amount: 85000000, scenario: "api_timeout", type: "local" },
+      { id: 4, name: "ИП Каримов", doc: "Счет-фактура #99-D", amount: 200000000, scenario: "webhook_annulment", type: "local" },
+      { id: 5, name: "ЭКСПОРТ: ТОО АзияТрейд", doc: "Контракт #EX-1", amount: 600000000, scenario: "export_customs", type: "export" },
+      { id: 6, name: "ООО МегаОпт", doc: "Счет-фактура #77-F", amount: 150000000, scenario: "double_financing", type: "local" },
+    ];
+
+    const formatUZS = (num) => new Intl.NumberFormat("ru-RU", { style: "currency", currency: "UZS", maximumFractionDigits: 0 }).format(num);
+    const calcFinancials = (amount) => {
+      const advance = amount * 0.9;
+      const commission = advance * 0.01;
+      const netNow = advance - commission;
+      const remainder = amount * 0.1;
+      return { advance, commission, netNow, remainder };
+    };
+
+    const IconArrowLeft = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M19 12H5M12 5l-7 7 7 7" /></svg>;
+    const IconLogout = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>;
+    const IconChevronRight = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 18l6-6-6-6" /></svg>;
+    const IconShield = () => <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>;
+    const IconCamera = () => <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>;
+    const IconWarning = () => <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>;
+    const IconFactoring = () => <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>;
+
+    const Spinner = ({ size = 40 }) => (
+      <svg width={size} height={size} viewBox="0 0 50 50" style={{ animation: "spin 0.8s linear infinite" }}>
+        <circle cx="25" cy="25" r="20" fill="none" stroke="#0a2540" strokeWidth="4" strokeDasharray="80 20" strokeLinecap="round" />
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+      </svg>
+    );
+
+    function LoginScreen({ onRoleSelect }) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-screen p-6" style={{ background: "linear-gradient(160deg, #0a2540 0%, #0d3260 55%, #102a50 100%)" }}>
+          <div className="w-full max-w-sm text-center">
+            <div className="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-white/10 border border-white/15 mb-6">
+              <svg width="44" height="44" viewBox="0 0 44 44" fill="none">
+                <rect x="6" y="14" width="32" height="22" rx="3" fill="white" />
+                <rect x="6" y="14" width="32" height="8" rx="3" fill="#e53935" />
+                <path d="M8 14l14-8 14 8" stroke="white" strokeWidth="2.5" strokeLinejoin="round" />
+              </svg>
+            </div>
+            <h1 className="text-3xl font-bold text-white mb-2" style={{ fontFamily: "'Georgia', serif" }}>SQB Business</h1>
+            <div className="w-10 h-1 bg-[#e53935] mx-auto rounded mb-6"></div>
+            <p className="text-white/60 mb-8 text-sm">Выберите роль для входа в систему</p>
+            
+            <div className="space-y-4">
+              <button onClick={() => onRoleSelect('accountant')} className="w-full p-4 rounded-xl bg-white/10 border border-white/20 text-white flex justify-between items-center hover:bg-white/20 transition">
+                <div className="text-left">
+                  <div className="text-xs text-white/50 mb-1">MAKER</div>
+                  <div className="font-semibold text-sm">Войти как Бухгалтер</div>
+                </div>
+                <IconChevronRight />
+              </button>
+              <button onClick={() => onRoleSelect('ceo')} className="w-full p-4 rounded-xl bg-[#e53935] text-white flex justify-between items-center shadow-lg hover:bg-red-700 transition">
+                <div className="text-left">
+                  <div className="text-xs text-white/70 mb-1">CHECKER</div>
+                  <div className="font-semibold text-sm">Войти как Директор</div>
+                </div>
+                <IconChevronRight />
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function Dashboard({ role, balance, pendingInvoices, dashboardSuccessMsg, onStart, onLogout, showWebhookAlert, onWebhookAck, lastFundedAmount }) {
+      const roleName = role === 'ceo' ? 'Директор' : 'Бухгалтер';
+      const hasPending = pendingInvoices.length > 0;
+
+      return (
+        <div className="min-h-screen bg-gray-100 relative">
+          <div className="bg-[#0a2540] p-5 flex justify-between items-center">
+            <span className="text-white font-bold text-lg">SQB Business</span>
+            <button onClick={onLogout} className="flex items-center gap-2 bg-white/10 text-white px-3 py-2 rounded-lg text-sm transition hover:bg-white/20">
+              <IconLogout /> Выйти
+            </button>
+          </div>
+
+          <div className="bg-[#0a2540] px-5 pb-8">
+            <div className="bg-gradient-to-br from-[#0d3260] to-[#1a4a80] p-6 rounded-2xl text-white shadow-xl">
+              <div className="flex justify-between mb-4">
+                <span className="text-xs opacity-70 uppercase tracking-wider">Текущий баланс</span>
+                <span className="bg-white/10 px-2 py-1 rounded-md text-xs font-semibold">{roleName}</span>
+              </div>
+              <div className="text-2xl font-bold" style={{ fontFamily: "'Georgia', serif" }}>{formatUZS(balance)}</div>
+            </div>
+          </div>
+
+          <div className="p-5">
+            {dashboardSuccessMsg && (
+              <div className="mb-5 bg-green-50 border-l-4 border-green-500 p-4 rounded-r-xl shadow-sm animate-fade-in-down">
+                <p className="text-sm text-green-800 font-bold">✓ Заявка сформирована</p>
+                <p className="text-xs text-green-700 mt-1">{dashboardSuccessMsg}</p>
+              </div>
+            )}
+
+            {role === 'ceo' && hasPending && (
+              <div className="mb-5 bg-yellow-50 border-l-4 border-yellow-500 p-4 rounded-r-xl shadow-sm animate-fade-in-down">
+                <p className="text-sm text-yellow-800 font-bold">🔔 Требуется действие!</p>
+                <p className="text-xs text-yellow-700 mt-1">Бухгалтер отправил заявки ({pendingInvoices.length} шт.) на подпись.</p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 mb-5">
+              {['Переводы', 'Карты'].map(t => (
+                <div key={t} className="bg-white p-4 rounded-2xl opacity-60 cursor-not-allowed shadow-sm relative">
+                  <span className="absolute top-2 right-2 text-[9px] bg-gray-200 text-gray-600 px-2 py-1 rounded-md font-bold">В РАЗРАБОТКЕ</span>
+                  <span className="font-semibold text-gray-700 text-sm">{t}</span>
+                </div>
+              ))}
+            </div>
+
+            <button onClick={onStart} className="w-full bg-[#0a2540] text-white p-6 rounded-2xl text-left shadow-xl relative overflow-hidden transition-transform active:scale-95 hover:shadow-2xl">
+              <div className="absolute right-4 top-1/2 transform -translate-y-1/2 opacity-20"><IconFactoring /></div>
+              <div className="text-xs text-white/50 mb-1 tracking-widest">СМАРТ-ПРОДУКТ</div>
+              <div className="text-xl font-bold" style={{ fontFamily: "'Georgia', serif" }}>СМАРТ-ФАКТОРИНГ</div>
+            </button>
+          </div>
+
+          {showWebhookAlert && (
+            <div className="absolute inset-0 bg-black/80 flex items-center justify-center p-5 z-50">
+              <div className="bg-white rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl animate-fade-in-down">
+                <div className="bg-[#e53935] p-5 text-white flex items-center gap-3">
+                  <IconWarning />
+                  <div>
+                    <div className="text-xs font-bold opacity-80">WEBHOOK Soliq.uz</div>
+                    <div className="text-lg font-bold leading-tight">КРИТИЧЕСКОЕ<br/>УВЕДОМЛЕНИЕ</div>
+                  </div>
+                </div>
+                <div className="p-6">
+                  <p className="text-sm text-gray-700 mb-4 leading-relaxed">
+                    Контрагент аннулировал электронный счет-фактуру в связи с возвратом товара. Система автоматически инициировала <b>безакцептное списание</b> аванса для защиты капитала банка.
+                  </p>
+                  <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
+                    <div className="text-xs text-red-800 font-semibold mb-1">Сумма списана со счета:</div>
+                    <div className="text-lg text-red-700 font-bold">-{formatUZS(lastFundedAmount)}</div>
+                  </div>
+                  <button onClick={onWebhookAck} className="w-full bg-[#e53935] text-white p-4 rounded-xl font-bold hover:bg-red-700 transition">
+                    Ознакомлен
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function FactoringList({ role, pendingInvoices, fundedInvoices, rejectedInvoices, annulledInvoices, onSelect, onBack }) {
+      return (
+        <div className="min-h-screen bg-gray-100 pb-10">
+          <div className="bg-[#0a2540] p-5 text-white flex items-center gap-4">
+            <button onClick={onBack} className="bg-white/10 p-2 rounded-lg hover:bg-white/20 transition"><IconArrowLeft /></button>
+            <span className="font-bold text-lg">Выбор документа</span>
+          </div>
+          <div className="p-5 space-y-3">
+            {INVOICES.map((inv) => {
+              const isFunded = fundedInvoices.includes(inv.id);
+              const isPending = pendingInvoices.includes(inv.id);
+              const isAnnulled = annulledInvoices.includes(inv.id);
+              const rejectionScenario = rejectedInvoices[inv.id];
+              
+              let bgClass = "bg-white";
+              let statusBadge = <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded font-semibold">{inv.type === "export" ? "Экспорт" : "Доступно"}</span>;
+              let isDisabled = false;
+
+              if (isAnnulled) {
+                isDisabled = true;
+                bgClass = "bg-orange-50 opacity-80 border-orange-200";
+                statusBadge = <span className="text-xs bg-orange-200 text-orange-800 px-2 py-1 rounded font-semibold">Аннулировано (Возврат)</span>;
+              } else if (isFunded) {
+                isDisabled = true;
+                bgClass = "bg-gray-100 opacity-60";
+                statusBadge = <span className="text-xs bg-green-200 text-green-800 px-2 py-1 rounded font-semibold">Профинансировано</span>;
+              } else if (rejectionScenario) {
+                isDisabled = true;
+                if (rejectionScenario === 'bad_credit') {
+                  bgClass = "bg-red-50 opacity-70 border-red-200";
+                  statusBadge = <span className="text-xs bg-red-200 text-red-800 px-2 py-1 rounded font-semibold">Отказано: Риск NPL</span>;
+                } else if (rejectionScenario === 'double_financing') {
+                  bgClass = "bg-red-50 opacity-70 border-red-200";
+                  statusBadge = <span className="text-xs bg-red-200 text-red-800 px-2 py-1 rounded font-semibold">Отказано: Двойной залог</span>;
+                } else if (rejectionScenario === 'api_timeout') {
+                  bgClass = "bg-yellow-50 opacity-70 border-yellow-200";
+                  statusBadge = <span className="text-xs bg-yellow-200 text-yellow-800 px-2 py-1 rounded font-semibold">Системное ожидание</span>;
+                }
+              } else if (isPending) {
+                if (role === 'accountant') {
+                  isDisabled = true;
+                  bgClass = "bg-gray-100 opacity-60";
+                  statusBadge = <span className="text-xs bg-yellow-200 text-yellow-800 px-2 py-1 rounded font-semibold">Ожидает Директора</span>;
+                } else {
+                  bgClass = "bg-yellow-50 border border-yellow-400";
+                  statusBadge = <span className="text-xs bg-yellow-500 text-white px-2 py-1 rounded font-semibold">Требует подписи</span>;
+                }
+              }
+
+              return (
+                <button
+                  key={inv.id}
+                  onClick={() => !isDisabled && onSelect(inv)}
+                  disabled={isDisabled}
+                  className={`w-full text-left p-4 rounded-2xl border ${bgClass} shadow-sm transition-transform ${!isDisabled ? 'hover:border-[#0a2540] active:scale-95' : ''}`}
+                >
+                  <div className="flex justify-between items-start mb-2">
+                    <div className="text-xs text-gray-500">{inv.doc}</div>
+                    {statusBadge}
+                  </div>
+                  <div className="font-bold text-gray-800 text-lg leading-tight">{inv.name}</div>
+                  <div className="text-[#e53935] font-bold mt-1">{formatUZS(inv.amount)}</div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    function ContractTerms({ invoice, role, onBack, onMakePending, onNextToSign }) {
+      const [agreed, setAgreed] = useState(false);
+      const fin = calcFinancials(invoice.amount);
+
+      return (
+        <div className="min-h-screen bg-gray-100 pb-10">
+          <div className="bg-[#0a2540] p-5 text-white flex items-center gap-4">
+            <button onClick={onBack} className="bg-white/10 p-2 rounded-lg hover:bg-white/20 transition"><IconArrowLeft /></button>
+            <span className="font-bold text-lg">Условия финансирования</span>
+          </div>
+          <div className="p-5">
+            <div className="bg-white p-5 rounded-2xl shadow-sm mb-5">
+              <div className="text-sm font-bold text-gray-500 uppercase mb-4">Детали расчета</div>
+              
+              <div className="flex justify-between py-3 border-b border-gray-100">
+                <span className="text-gray-600 text-sm">Сумма документа (100%)</span>
+                <span className="font-bold text-gray-800">{formatUZS(invoice.amount)}</span>
+              </div>
+              <div className="flex justify-between py-3 border-b border-gray-100">
+                <span className="text-gray-600 text-sm">Доступный аванс (90%)</span>
+                <span className="font-bold text-gray-800">{formatUZS(fin.advance)}</span>
+              </div>
+              <div className="flex justify-between py-3 border-b border-gray-100">
+                <div>
+                  <div className="text-gray-600 text-sm">Комиссия банка (1%)</div>
+                  <div className="text-[10px] text-gray-400 mt-1">единовременное удержание</div>
+                </div>
+                <span className="font-bold text-red-600">- {formatUZS(fin.commission)}</span>
+              </div>
+              
+              <div className="bg-[#0a2540] text-white p-4 rounded-xl my-4">
+                <div className="text-xs opacity-70 mb-1">К зачислению сейчас</div>
+                <div className="text-2xl font-bold">{formatUZS(fin.netNow)}</div>
+              </div>
+
+              <div className="flex justify-between py-3">
+                <div>
+                  <div className="text-gray-600 text-sm">Остаток (10%)</div>
+                  <div className="text-[10px] text-gray-400 mt-1">будет переведен после оплаты покупателем</div>
+                </div>
+                <span className="font-bold text-gray-800">{formatUZS(fin.remainder)}</span>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-3 bg-white p-4 rounded-xl shadow-sm mb-6 cursor-pointer border border-gray-200">
+              <input type="checkbox" checked={agreed} onChange={() => setAgreed(!agreed)} className="w-5 h-5" />
+              <span className="text-sm text-gray-700">Я согласен с условиями договора уступки требования</span>
+            </label>
+
+            <button
+              disabled={!agreed}
+              onClick={() => role === 'accountant' ? onMakePending(invoice.id) : onNextToSign()}
+              className={`w-full p-4 rounded-xl font-bold text-white transition-all ${agreed ? 'bg-[#0a2540] hover:bg-[#113a63]' : 'bg-gray-300'}`}
+            >
+              {role === 'accountant' ? 'Сформировать заявку (Maker)' : 'Подписать ЭЦП и получить средства'}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    function EImzoScreen({ onNext }) {
+      const [code, setCode] = useState("");
+      return (
+        <div className="min-h-screen bg-gray-100 p-6 flex flex-col items-center justify-center text-center">
+          <div className="bg-[#0a2540] text-white p-6 rounded-3xl mb-6 shadow-xl"><IconShield /></div>
+          <h2 className="text-2xl font-bold text-[#0a2540] mb-2">Облачная ЭЦП</h2>
+          <p className="text-sm text-gray-500 mb-8">Введите 5-значный SMS-код для активации подписи</p>
+          <input type="number" maxLength="5" value={code} onChange={e => setCode(e.target.value.slice(0, 5))} placeholder="00000" className="w-full max-w-xs text-center text-3xl font-mono tracking-[0.5em] p-4 rounded-xl border-2 border-gray-300 outline-none mb-8 focus:border-[#0a2540] transition" />
+          <button disabled={code.length !== 5} onClick={onNext} className={`w-full max-w-xs p-4 rounded-xl font-bold text-white transition ${code.length === 5 ? 'bg-[#0a2540] hover:bg-[#113a63]' : 'bg-gray-300'}`}>Подтвердить</button>
+        </div>
+      );
+    }
+
+    function FaceIdScreen({ onNext }) {
+      useEffect(() => { const timer = setTimeout(onNext, 2500); return () => clearTimeout(timer); },[onNext]);
+      return (
+        <div className="min-h-screen bg-[#0a2540] flex flex-col items-center justify-center text-white relative overflow-hidden">
+          <div className="absolute w-64 h-64 border-[3px] border-dashed border-[#e53935] rounded-full animate-[spin_6s_linear_infinite] opacity-50"></div>
+          <div className="z-10 flex flex-col items-center">
+            <IconCamera />
+            <h2 className="mt-6 text-xl font-bold">Биометрия MyID</h2>
+            <p className="text-sm opacity-60 mt-2">Посмотрите в камеру (Liveness Detection)</p>
+          </div>
+        </div>
+      );
+    }
+
+    function ScoringScreen({ invoice, onNext }) {
+      const isExport = invoice.type === "export";
+      const steps = isExport ?["Связь с Таможенным комитетом...", "Анализ грузовой декларации (ГТД)..."] :["Связь с сервером Soliq.uz...", "Скоринг в Бюро кредитных историй..."];
+      const[step, setStep] = useState(0);
+
+      useEffect(() => {
+        const t1 = setTimeout(() => setStep(1), 1500);
+        const t2 = setTimeout(onNext, 3000);
+        return () => { clearTimeout(t1); clearTimeout(t2); };
+      },[onNext]);
+
+      return (
+        <div className="min-h-screen bg-gray-100 flex flex-col items-center justify-center p-6 text-center">
+          <Spinner size={60} />
+          <h2 className="mt-8 text-lg font-bold text-[#0a2540] h-12 animate-fade-in-down">{steps[step]}</h2>
+        </div>
+      );
+    }
+
+    function ResultScreen({ invoice, onFinish }) {
+      const fin = calcFinancials(invoice.amount);
+      
+      let cfg = { color: "#16a34a", bg: "bg-green-50", border: "border-green-400", title: "Успешно профинансировано!", text: `Риски минимальны. ЭЦП верна. Сумма ${formatUZS(fin.netNow)} зачислена на счет.`, isSuccess: true };
+      
+      if (invoice.scenario === "bad_credit") {
+        cfg = { color: "#dc2626", bg: "bg-red-50", border: "border-red-400", title: "Отказ в финансировании", text: "Алгоритм риск-менеджмента выявил просроченные кредиты (NPL) у вашего покупателя. Сделка отклонена.", isSuccess: false };
+      } else if (invoice.scenario === "api_timeout") {
+        cfg = { color: "#d97706", bg: "bg-yellow-50", border: "border-yellow-400", title: "Ожидание ответа", text: "Сервер Soliq.uz временно недоступен. Заявка переведена в фоновый режим ожидания.", isSuccess: false };
+      } else if (invoice.scenario === "double_financing") {
+        cfg = { color: "#dc2626", bg: "bg-red-50", border: "border-red-400", title: "Отказ: Двойной залог", text: "ВНИМАНИЕ! Данный счет-фактура уже был профинансирован в другом коммерческом банке. В выдаче средств отказано.", isSuccess: false };
+      }
+
+      return (
+        <div className="min-h-screen bg-gray-100 p-6 flex flex-col justify-center">
+          <div className={`${cfg.bg} border-2 ${cfg.border} p-6 rounded-2xl text-center shadow-lg`}>
+            <h2 className="text-2xl font-bold mb-3" style={{ color: cfg.color }}>{cfg.title}</h2>
+            <p className="text-gray-700 text-sm leading-relaxed">{cfg.text}</p>
+          </div>
+          <button onClick={() => onFinish(cfg.isSuccess, invoice.scenario === "webhook_annulment", invoice.id, invoice.scenario)} className="w-full mt-6 p-4 rounded-xl font-bold text-white bg-[#0a2540] hover:bg-[#113a63] transition">
+            Вернуться на главную
+          </button>
+        </div>
+      );
+    }
+
+    function App() {
+      const [role, setRole] = useState(null);
+      const[screen, setScreen] = useState("login");
+      const [selectedInvoice, setSelectedInvoice] = useState(null);
+      
+      const [balance, setBalance] = useState(12500000);
+      const[pendingInvoices, setPendingInvoices] = useState([]);
+      const [fundedInvoices, setFundedInvoices] = useState([]);
+      const [rejectedInvoices, setRejectedInvoices] = useState({});
+      const[annulledInvoices, setAnnulledInvoices] = useState([]);
+      
+      const [showWebhookAlert, setShowWebhookAlert] = useState(false);
+      const [lastFundedAmount, setLastFundedAmount] = useState(0);
+      const [webhookInvId, setWebhookInvId] = useState(null);
+      const[dashboardSuccessMsg, setDashboardSuccessMsg] = useState("");
+
+      const handleMakePending = (id) => {
+        if (!pendingInvoices.includes(id)) setPendingInvoices([...pendingInvoices, id]);
+        setDashboardSuccessMsg("Заявка успешно сформирована и ожидает проверки Директором.");
+        setScreen("dashboard");
+        setTimeout(() => setDashboardSuccessMsg(""), 5000);
+      };
+
+      const handleFinish = (isSuccess, isWebhook, invId, scenario) => {
+        if (pendingInvoices.includes(invId)) {
+          setPendingInvoices(pendingInvoices.filter(id => id !== invId));
+        }
+
+        if (isSuccess && selectedInvoice) {
+          const fin = calcFinancials(selectedInvoice.amount);
+          if (!fundedInvoices.includes(invId)) {
+            setFundedInvoices([...fundedInvoices, invId]);
+            setBalance(b => b + fin.netNow);
+            if (isWebhook) { 
+              setLastFundedAmount(fin.netNow); 
+              setWebhookInvId(invId);
+              setShowWebhookAlert(true); 
+            }
+          }
+        } else {
+          setRejectedInvoices(prev => ({ ...prev, [invId]: scenario }));
+        }
+        setScreen("dashboard");
+      };
+
+      const handleWebhookAck = () => {
+        setBalance(b => b - lastFundedAmount);
+        setShowWebhookAlert(false);
+        setAnnulledInvoices(prev => [...prev, webhookInvId]);
+        setFundedInvoices(prev => prev.filter(id => id !== webhookInvId));
+      };
+
+      return (
+        <div className="mx-auto w-full max-w-[430px] min-h-screen bg-white shadow-2xl relative overflow-hidden">
+          {screen === "login" && <LoginScreen onRoleSelect={r => { setRole(r); setScreen("dashboard"); }} />}
+          
+          {screen === "dashboard" && (
+            <Dashboard 
+              role={role} balance={balance} pendingInvoices={pendingInvoices} dashboardSuccessMsg={dashboardSuccessMsg}
+              onStart={() => setScreen("factoringList")} 
+              onLogout={() => { setRole(null); setScreen("login"); }}
+              showWebhookAlert={showWebhookAlert} onWebhookAck={handleWebhookAck} lastFundedAmount={lastFundedAmount}
+            />
+          )}
+
+          {screen === "factoringList" && (
+            <FactoringList 
+              role={role} pendingInvoices={pendingInvoices} fundedInvoices={fundedInvoices} 
+              rejectedInvoices={rejectedInvoices} annulledInvoices={annulledInvoices}
+              onBack={() => setScreen("dashboard")} 
+              onSelect={inv => { setSelectedInvoice(inv); setScreen("contractTerms"); }} 
+            />
+          )}
+
+          {screen === "contractTerms" && (
+            <ContractTerms 
+              invoice={selectedInvoice} role={role} 
+              onBack={() => setScreen("factoringList")} 
+              onMakePending={handleMakePending} 
+              onNextToSign={() => setScreen("eImzo")} 
+            />
+          )}
+
+          {screen === "eImzo" && <EImzoScreen onNext={() => setScreen("faceId")} />}
+          {screen === "faceId" && <FaceIdScreen onNext={() => setScreen("scoring")} />}
+          {screen === "scoring" && <ScoringScreen invoice={selectedInvoice} onNext={() => setScreen("result")} />}
+          {screen === "result" && <ResultScreen invoice={selectedInvoice} onFinish={handleFinish} />}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<App />);
+  </script>
+</body>
+</html>
